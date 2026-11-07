@@ -22,6 +22,7 @@ public class StorefrontProductQueryRepository {
             List<Long> authorIds,
             List<Long> publisherIds,
             String category,
+            Long commercialCategoryId,
             String genre,
             BigDecimal minPrice,
             BigDecimal maxPrice,
@@ -90,6 +91,24 @@ public class StorefrontProductQueryRepository {
         if (normalize(category) != null) {
             from.append(" AND LOWER(b.category_name) = :category\n");
             params.addValue("category", normalize(category));
+        }
+        if (commercialCategoryId != null) {
+            from.append("""
+                    AND EXISTS (
+                        WITH RECURSIVE category_descendants AS (
+                            SELECT c.id FROM bookstore_commercial_categories c
+                            JOIN bookstore_stores bs ON bs.bookstore_id = c.bookstore_id
+                            WHERE bs.id = :storeId AND c.id = :commercialCategoryId
+                            UNION ALL
+                            SELECT child.id FROM bookstore_commercial_categories child
+                            JOIN category_descendants parent ON child.parent_id = parent.id
+                        )
+                        SELECT 1 FROM inventory_commercial_categories ic
+                        JOIN category_descendants cd ON cd.id = ic.category_id
+                        WHERE ic.inventory_id = i.id AND ic.bookstore_id = (SELECT bookstore_id FROM bookstore_stores WHERE id = :storeId)
+                    )
+                    """);
+            params.addValue("commercialCategoryId", commercialCategoryId);
         }
         if (normalize(genre) != null) {
             from.append(" AND LOWER(b.genre_name) = :genre\n");
