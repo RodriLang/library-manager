@@ -37,6 +37,7 @@ public class StorefrontService {
     private final StoreHeroItemRepository heroItemRepository;
     private final StoreSectionService storeSectionService;
     private final StorefrontProductQueryRepository queryRepository;
+    private final StorefrontCommercialCategoryRepository commercialCategoryRepository;
     private final InventoryPriceService priceService;
     private final InventoryImageService inventoryImageService;
     private final SalesChannelService salesChannelService;
@@ -53,13 +54,13 @@ public class StorefrontService {
     @Transactional(readOnly = true)
     public PageResponse<StorefrontProductResponse> products(
             UUID publicStoreId, String q, List<Long> authorIds, List<Long> publisherIds,
-            String category, String genre, BigDecimal minPrice, BigDecimal maxPrice,
+            String category, Long commercialCategoryId, String genre, BigDecimal minPrice, BigDecimal maxPrice,
             Boolean inStock, Boolean featured, String sort, int page, int size
     ) {
         BookstoreStore store = requireActiveStore(publicStoreId);
         int safePage = Math.max(0, page);
         int safeSize = Math.min(100, Math.max(1, size));
-        var result = queryRepository.find(store.getId(), q, authorIds, publisherIds, category, genre, minPrice, maxPrice, inStock, featured, sort,
+        var result = queryRepository.find(store.getId(), q, authorIds, publisherIds, category, commercialCategoryId, genre, minPrice, maxPrice, inStock, featured, sort,
                 safePage, safeSize, priceService.today());
         Map<Long, StorePublication> byId = new HashMap<>();
         publicationRepository.findAllByIdIn(result.publicationIds()).forEach(p -> byId.put(p.getId(), p));
@@ -72,6 +73,12 @@ public class StorefrontService {
                 .map(p -> toProduct(store, p, prices.get(p.getInventory().getId()), reserved.getOrDefault(p.getInventory().getId(), 0), newArrivalDays))
                 .toList();
         return PageResponse.of(new PageImpl<>(content, org.springframework.data.domain.PageRequest.of(safePage, safeSize), result.total()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<StorefrontCommercialCategoryResponse> commercialCategories(UUID publicStoreId) {
+        BookstoreStore store = requireActiveStore(publicStoreId);
+        return commercialCategoryRepository.findForStore(store.getId());
     }
 
     @Transactional(readOnly = true)

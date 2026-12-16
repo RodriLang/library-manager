@@ -75,6 +75,25 @@ public class TiendanubeImportAnalysisQueryRepository {
         );
     }
 
+    public List<com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookCandidateResponse>
+            findNewBookCandidates(Long runId, Long bookstoreId) {
+        return jdbcTemplate.query("""
+                SELECT item.id, item.remote_name
+                FROM tiendanube_import_analysis_items item
+                JOIN tiendanube_import_analysis_runs run ON run.id = item.run_id
+                WHERE item.run_id = :runId
+                  AND run.bookstore_id = :bookstoreId
+                  AND run.status = 'COMPLETED'
+                  AND item.status = 'NOT_IN_CATALOG'
+                  AND item.suggested_book_id IS NULL
+                  AND item.suggested_inventory_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM tiendanube_import_analysis_candidates c WHERE c.item_id = item.id)
+                ORDER BY item.id
+                """, new MapSqlParameterSource("runId", runId).addValue("bookstoreId", bookstoreId),
+                (rs, rowNum) -> new com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookCandidateResponse(
+                        rs.getLong("id"), rs.getString("remote_name")));
+    }
+
     public Optional<TiendanubeImportAnalysisItemResponse> findItem(
             Long runId,
             Long itemId,

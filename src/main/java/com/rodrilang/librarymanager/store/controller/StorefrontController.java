@@ -2,6 +2,7 @@ package com.rodrilang.librarymanager.store.controller;
 
 import com.rodrilang.librarymanager.dto.response.PageResponse;
 import com.rodrilang.librarymanager.store.dto.StorefrontProductResponse;
+import com.rodrilang.librarymanager.store.dto.StorefrontCommercialCategoryResponse;
 import com.rodrilang.librarymanager.store.dto.StorefrontResponse;
 import com.rodrilang.librarymanager.store.dto.StorefrontFiltersResponse;
 import com.rodrilang.librarymanager.store.dto.StorefrontSectionResponse;
@@ -29,6 +30,7 @@ public class StorefrontController {
             @RequestParam(required = false) List<Long> authorIds,
             @RequestParam(required = false) List<Long> publisherIds,
             @RequestParam(required = false) String category,
+            @RequestParam(required = false) Long commercialCategoryId,
             @RequestParam(required = false) String genre,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
@@ -38,7 +40,12 @@ public class StorefrontController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "24") int size
     ) {
-        return service.products(storeId, q, authorIds, publisherIds, category, genre, minPrice, maxPrice, inStock, featured, sort, page, size);
+        return service.products(storeId, q, authorIds, publisherIds, category, commercialCategoryId, genre, minPrice, maxPrice, inStock, featured, sort, page, size);
+    }
+
+    @GetMapping("/{storeId}/commercial-categories")
+    public List<StorefrontCommercialCategoryResponse> commercialCategories(@PathVariable UUID storeId) {
+        return service.commercialCategories(storeId);
     }
 
     @GetMapping("/{storeId}/filters")

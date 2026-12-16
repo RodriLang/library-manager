@@ -15,6 +15,9 @@ import java.util.Optional;
 
 public interface BookRepository extends JpaRepository<Book, Long> {
 
+    // Covers inactive records as well: automatic import must not create duplicates.
+    boolean existsByTitleSort(String titleSort);
+
     boolean existsByIsbn13(String isbn13);
 
     boolean existsByIsbn10(String isbn10);

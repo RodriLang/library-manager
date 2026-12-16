@@ -120,6 +120,28 @@ public class TiendanubeImportAnalysisController {
         return resolutionService.createBookInventoryAndResolve(runId, itemId, request);
     }
 
+    @GetMapping("/{runId}/new-book-candidates")
+    public java.util.List<com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookCandidateResponse>
+            getNewBookCandidates(@PathVariable Long runId) {
+        return managementService.getNewBookCandidates(runId);
+    }
+
+    @GetMapping("/{runId}/new-book-preview")
+    public java.util.List<com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookPreviewResponse>
+            getNewBookPreview(@PathVariable Long runId,
+                              @RequestParam com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat nameFormat) {
+        return managementService.getNewBookPreview(runId, nameFormat);
+    }
+
+    @PostMapping("/{runId}/items/{itemId}/auto-create-book-and-resolve")
+    public TiendanubeImportAnalysisItemResponse autoCreateBookAndResolve(
+            @PathVariable Long runId,
+            @PathVariable Long itemId,
+            @Valid @RequestBody com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisAutoCreateBookRequest request
+    ) {
+        return resolutionService.autoCreateBookAndResolve(runId, itemId, request.nameFormat());
+    }
+
     @PostMapping("/{runId}/items/{itemId}/ignore")
     public TiendanubeImportAnalysisItemResponse ignore(
             @PathVariable Long runId,
