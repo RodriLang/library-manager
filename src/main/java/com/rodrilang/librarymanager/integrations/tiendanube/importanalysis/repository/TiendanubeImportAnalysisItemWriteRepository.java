@@ -60,7 +60,9 @@ public class TiendanubeImportAnalysisItemWriteRepository {
                     item.variant_id,
                     item.remote_sku,
                     item.status,
-                    item.suggested_inventory_id
+                    item.suggested_inventory_id,
+                    item.suggested_book_id,
+                    item.remote_name
                 FROM tiendanube_import_analysis_items item
                 JOIN tiendanube_import_analysis_runs run ON run.id = item.run_id
                 WHERE item.id = :itemId
@@ -81,10 +83,27 @@ public class TiendanubeImportAnalysisItemWriteRepository {
                 rs.getLong("variant_id"),
                 rs.getString("remote_sku"),
                 TiendanubeImportAnalysisItemStatus.valueOf(rs.getString("status")),
-                rs.getObject("suggested_inventory_id", Long.class)
+                rs.getObject("suggested_inventory_id", Long.class),
+                rs.getObject("suggested_book_id", Long.class),
+                rs.getString("remote_name")
         ));
 
         return values.stream().findFirst();
+    }
+
+    public boolean hasCandidates(Long itemId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM tiendanube_import_analysis_candidates WHERE item_id = :itemId)
+                """, new MapSqlParameterSource("itemId", itemId), Boolean.class));
+    }
+
+    // Serializes automatic creation of the same normalized title across concurrent imports.
+    // The lock is released with the book/inventory/link transaction.
+    public void lockAutomaticBookTitle(String normalizedTitle) {
+        jdbcTemplate.query("""
+                SELECT pg_advisory_xact_lock(hashtextextended(:title, 713911))
+                """, new MapSqlParameterSource("title", normalizedTitle),
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> {});
     }
 
     public boolean markResolved(Long itemId, Long inventoryId, Instant now) {

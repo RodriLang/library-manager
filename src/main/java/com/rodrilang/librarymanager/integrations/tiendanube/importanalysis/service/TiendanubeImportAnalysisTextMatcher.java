@@ -51,8 +51,13 @@ public class TiendanubeImportAnalysisTextMatcher {
 
     @Transactional(readOnly = true)
     public List<TiendanubeImportAnalysisScoredBook> scoreCatalog(String remoteName) {
-        String remoteSearch = TextNormalizer.normalizeForSearch(remoteTitle(remoteName));
-        String remoteMatch = TextNormalizer.normalizeForMatch(remoteAuthor(remoteName));
+        return scoreCatalogByTitleAndAuthor(remoteTitle(remoteName), remoteAuthor(remoteName));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TiendanubeImportAnalysisScoredBook> scoreCatalogByTitleAndAuthor(String title, String author) {
+        String remoteSearch = TextNormalizer.normalizeForSearch(title);
+        String remoteMatch = TextNormalizer.normalizeForMatch(author);
 
         if (remoteSearch == null || remoteSearch.isBlank()) {
             return List.of();

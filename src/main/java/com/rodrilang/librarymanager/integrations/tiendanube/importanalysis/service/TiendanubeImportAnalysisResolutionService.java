@@ -75,6 +75,12 @@ public class TiendanubeImportAnalysisResolutionService {
         return requireItem(runId, itemId, bookstoreId);
     }
 
+    public TiendanubeImportAnalysisItemResponse autoCreateBookAndResolve(Long runId, Long itemId, com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat nameFormat) {
+        Long bookstoreId = bookstoreContext.getCurrentBookstoreId();
+        itemService.autoCreateBookAndResolve(runId, itemId, bookstoreId, nameFormat);
+        return requireItem(runId, itemId, bookstoreId);
+    }
+
     public TiendanubeImportAnalysisItemResponse ignore(Long runId, Long itemId) {
         Long bookstoreId = bookstoreContext.getCurrentBookstoreId();
         itemService.ignore(runId, itemId, bookstoreId);
