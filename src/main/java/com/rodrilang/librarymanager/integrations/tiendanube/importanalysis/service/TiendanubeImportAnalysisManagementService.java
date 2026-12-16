@@ -64,6 +64,24 @@ public class TiendanubeImportAnalysisManagementService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.List<com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookCandidateResponse>
+            getNewBookCandidates(Long runId) {
+        Long bookstoreId = bookstoreContext.getCurrentBookstoreId();
+        requireRun(runId, bookstoreId);
+        return queryRepository.findNewBookCandidates(runId, bookstoreId);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookPreviewResponse>
+            getNewBookPreview(Long runId, com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat nameFormat) {
+        return getNewBookCandidates(runId).stream().map(item -> {
+            var parsed = TiendanubeImportAnalysisAutomaticBookData.parseName(item.remoteName(), nameFormat);
+            return new com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisNewBookPreviewResponse(
+                    item.id(), item.remoteName(), parsed.title(), parsed.authorNames(), parsed.problem());
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
     public TiendanubeImportAnalysisItemResponse getItem(Long runId, Long itemId) {
         Long bookstoreId = bookstoreContext.getCurrentBookstoreId();
         requireRun(runId, bookstoreId);

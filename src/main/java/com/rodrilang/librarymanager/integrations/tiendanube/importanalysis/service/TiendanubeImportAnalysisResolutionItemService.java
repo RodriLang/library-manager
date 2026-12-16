@@ -1,13 +1,26 @@
 package com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.service;
 
+import com.rodrilang.librarymanager.dto.request.BookRequest;
 import com.rodrilang.librarymanager.enums.BookCondition;
+import com.rodrilang.librarymanager.integrations.tiendanube.dto.response.TiendanubeProductResponse;
+import com.rodrilang.librarymanager.integrations.tiendanube.dto.response.TiendanubeVariantResponse;
+import com.rodrilang.librarymanager.integrations.tiendanube.management.service.TiendanubeIgnoredPublicationService;
+import com.rodrilang.librarymanager.integrations.tiendanube.repository.TiendanubeStoreRepository;
+import com.rodrilang.librarymanager.repository.BookRepository;
+import com.rodrilang.librarymanager.service.AuthorService;
+import com.rodrilang.librarymanager.util.TextNormalizer;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import com.rodrilang.librarymanager.service.BookService;
 import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisCreateBookRequest;
 import com.rodrilang.librarymanager.exception.BusinessException;
 import com.rodrilang.librarymanager.integrations.tiendanube.entity.TiendanubeProductLink;
+import com.rodrilang.librarymanager.integrations.tiendanube.exception.TiendanubeApiException;
+import com.rodrilang.librarymanager.integrations.tiendanube.exception.TiendanubeRemoteResourceNotFoundException;
 import com.rodrilang.librarymanager.integrations.tiendanube.enums.TiendanubeInventoryStatus;
 import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.dto.TiendanubeImportAnalysisCreateInventoryRequest;
 import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisItemStatus;
+import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat;
 import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.model.TiendanubeImportAnalysisItemLock;
 import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.repository.TiendanubeImportAnalysisItemWriteRepository;
 import com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.repository.TiendanubeImportAnalysisRunRepository;
@@ -35,6 +48,14 @@ public class TiendanubeImportAnalysisResolutionItemService {
     private final BookService bookService;
     private final com.rodrilang.librarymanager.integrations.tiendanube.client.TiendanubeClient tiendanubeClient;
     private final com.rodrilang.librarymanager.integrations.tiendanube.management.service.BookstoreCommercialCategoryService commercialCategories;
+
+    private final AuthorService authorService;
+    private final BookRepository bookRepository;
+    private final TiendanubeStoreRepository storeRepository;
+    private final TiendanubeIgnoredPublicationService ignoredPublications;
+    private final TiendanubeImportAnalysisIdentifierService identifierService;
+    private final TiendanubeImportAnalysisTextMatcher textMatcher;
+    private final TiendanubeImportAnalysisResultFactory resultFactory;
 
     @Transactional
     public Long resolve(
@@ -112,6 +133,86 @@ public class TiendanubeImportAnalysisResolutionItemService {
                 .orElseThrow(() -> new BusinessException("No se encontró el caso de Tiendanube"));
         validateItemStatus(item.status());
 
+        return createBookInventoryAndLink(runId, item, bookstoreId, request, null, item.remoteSku());
+    }
+
+    /**
+     * One atomic item, invoked sequentially by the bulk UI. No operation is sent
+     * back to Tiendanube; remote values are read from the exact current variant.
+     */
+    @Transactional
+    public Long autoCreateBookAndResolve(Long runId, Long itemId, Long bookstoreId, TiendanubeImportAnalysisNameFormat nameFormat) {
+        var item = itemWriteRepository.lockItem(runId, itemId, bookstoreId)
+                .orElseThrow(() -> new BusinessException("No se encontró el caso de Tiendanube"));
+        if (item.status() != TiendanubeImportAnalysisItemStatus.NOT_IN_CATALOG
+                || item.suggestedInventoryId() != null || item.suggestedBookId() != null
+                || itemWriteRepository.hasCandidates(item.id())) {
+            throw new BusinessException("El caso ya no está sin coincidencias. Revisalo individualmente.");
+        }
+        var preview = TiendanubeImportAnalysisAutomaticBookData.parseName(item.remoteName(), nameFormat);
+        if (preview.problem() != null) throw new BusinessException(preview.problem());
+
+        var store = storeRepository.findByBookstoreIdAndActiveTrue(bookstoreId)
+                .filter(s -> Objects.equals(s.getId(), item.tiendanubeStoreId())
+                        && Objects.equals(s.getStoreId(), item.storeId()))
+                .orElseThrow(() -> new TiendanubeApiException("La tienda conectada cambió. Ejecutá un nuevo análisis."));
+        if (!store.isTokenValid()) {
+            throw new TiendanubeApiException("La conexión con Tiendanube necesita volver a autorizarse.");
+        }
+        if (ignoredPublications.ignoredIds(bookstoreId).contains(item.productId())) {
+            throw new BusinessException("La publicación fue ignorada. Revisá el caso individualmente.");
+        }
+        if (productLinkRepository.findByTiendanubeStoreIdAndTiendanubeVariantIdAndActiveTrue(
+                item.storeId(), item.variantId()).isPresent()) {
+            throw new BusinessException("La variante ya está vinculada. Actualizá el análisis.");
+        }
+
+        // Do not silently import stale snapshot stock/price or substitute a different variant.
+        TiendanubeProductResponse product;
+        try {
+            product = tiendanubeClient.getProduct(item.storeId(), item.productId());
+        } catch (TiendanubeRemoteResourceNotFoundException ex) {
+            throw new BusinessException("La publicación ya no existe en Tiendanube. Actualizá el análisis.");
+        }
+        if (product == null || !Objects.equals(product.id(), item.productId()) || product.variants() == null) {
+            throw new BusinessException("No se encontró la publicación actual en Tiendanube.");
+        }
+        TiendanubeVariantResponse variant = product.variants().stream()
+                .filter(v -> v != null && Objects.equals(v.id(), item.variantId())).findFirst()
+                .orElseThrow(() -> new BusinessException("La variante ya no existe. Actualizá el análisis."));
+        String remoteName = resultFactory.productName(product);
+        if (remoteName == null || !remoteName.trim().equals(item.remoteName().trim())) {
+            throw new BusinessException("El nombre de la publicación cambió después del análisis. Revisalo antes de importar.");
+        }
+        var draft = TiendanubeImportAnalysisAutomaticBookData.from(product, variant, remoteName, nameFormat);
+        var identifier = identifierService.resolve(variant);
+        String isbn = identifier == null ? null : identifier.parsed().preferredIsbn();
+
+        // A fresh duplicate guard protects against another import or catalog edit since analysis.
+        String titleSort = TextNormalizer.normalizeForSort(draft.title());
+        itemWriteRepository.lockAutomaticBookTitle(titleSort);
+        String originalTitleSort = TextNormalizer.normalizeForSort(remoteName);
+        if ((isbn != null && bookService.existsByIsbn(isbn))
+                || bookRepository.existsByTitleSort(titleSort)
+                || (!titleSort.equals(originalTitleSort) && bookRepository.existsByTitleSort(originalTitleSort))
+                || !textMatcher.scoreCatalog(draft.title() + " - " + String.join(" ", draft.authorNames())).isEmpty()) {
+            throw new BusinessException("Ahora hay una posible coincidencia en el catálogo. Revisala individualmente antes de crear el libro.");
+        }
+
+        var authorIds = draft.authorNames().stream()
+                .map(authorService::findOrCreateByName)
+                .map(com.rodrilang.librarymanager.model.Author::getId)
+                .collect(Collectors.toSet());
+        BookRequest book = draft.toBookRequest(isbn, authorIds);
+        var request = new TiendanubeImportAnalysisCreateBookRequest(book, variant.price(), variant.stock(),
+                0, false, com.rodrilang.librarymanager.inventory.pricing.model.InventoryPriceSource.TIENDANUBE_IMPORT);
+        return createBookInventoryAndLink(runId, item, bookstoreId, request, product, variant.sku());
+    }
+
+    private Long createBookInventoryAndLink(
+            Long runId, TiendanubeImportAnalysisItemLock item, Long bookstoreId,
+            TiendanubeImportAnalysisCreateBookRequest request, TiendanubeProductResponse remoteProduct, String sku
+    ) {
         Long bookId = bookService.create(request.book()).id();
         var inventoryRequest = new TiendanubeImportAnalysisCreateInventoryRequest(
                 bookId, request.salePrice(), request.initialStock(),
@@ -119,7 +220,7 @@ public class TiendanubeImportAnalysisResolutionItemService {
         Inventory inventory = analysisInventoryService.createOrReactivate(bookstoreId, inventoryRequest);
         validateInventory(inventory, bookstoreId);
         validateCanLink(item, inventory);
-        linkAndResolve(runId, item, inventory, request.shouldSyncStock(), true);
+        linkAndResolve(runId, item, inventory, request.shouldSyncStock(), true, remoteProduct, sku);
         return inventory.getId();
     }
 
@@ -202,12 +303,19 @@ public class TiendanubeImportAnalysisResolutionItemService {
             boolean syncStock,
             boolean refreshCounts
     ) {
+        linkAndResolve(runId, item, inventory, syncStock, refreshCounts, null, item.remoteSku());
+    }
+
+    private void linkAndResolve(
+            Long runId, TiendanubeImportAnalysisItemLock item, Inventory inventory,
+            boolean syncStock, boolean refreshCounts, TiendanubeProductResponse remoteProduct, String sku
+    ) {
         TiendanubeProductLink link = TiendanubeProductLink.builder()
                 .inventory(inventory)
                 .tiendanubeStoreId(item.storeId())
                 .tiendanubeProductId(item.productId())
                 .tiendanubeVariantId(item.variantId())
-                .sku(item.remoteSku())
+                .sku(sku)
                 .active(true)
                 .lastSyncedAt(null)
                 .lastError(null)
@@ -218,7 +326,7 @@ public class TiendanubeImportAnalysisResolutionItemService {
         // Recupera las categorías comerciales de la publicación si el inventario
         // todavía no fue categorizado en Anaquel. No escribe en Tiendanube.
         try {
-            var product = tiendanubeClient.getProduct(item.storeId(), item.productId());
+            var product = remoteProduct != null ? remoteProduct : tiendanubeClient.getProduct(item.storeId(), item.productId());
             if (product != null && product.categories() != null) {
                 var remoteIds = product.categories().stream().map(node -> {
                     if (node == null) return (Long) null;

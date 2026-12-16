@@ -12,6 +12,8 @@ public record TiendanubeImportAnalysisItemLock(
         Long variantId,
         String remoteSku,
         TiendanubeImportAnalysisItemStatus status,
-        Long suggestedInventoryId
+        Long suggestedInventoryId,
+        Long suggestedBookId,
+        String remoteName
 ) {
 }
