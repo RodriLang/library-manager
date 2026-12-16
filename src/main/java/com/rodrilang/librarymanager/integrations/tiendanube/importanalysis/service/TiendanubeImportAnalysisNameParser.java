@@ -22,24 +22,56 @@ final class TiendanubeImportAnalysisNameParser {
             return new NameParts(null, List.of(), "La publicación no tiene título.");
         }
         String name = remoteName.trim();
+        if (format == TiendanubeImportAnalysisNameFormat.TITLE_ONLY) {
+            return titleWithoutAuthor(name);
+        }
+
         Matcher separators = NAME_SEPARATOR.matcher(name);
         int start = -1;
         int end = -1;
         while (separators.find()) {
             start = separators.start();
             end = separators.end();
-            if (format == TiendanubeImportAnalysisNameFormat.AUTHOR_TITLE) break;
+            if (format == TiendanubeImportAnalysisNameFormat.AUTHOR_TITLE
+                    || format == TiendanubeImportAnalysisNameFormat.TITLE_BEFORE_SEPARATOR) break;
         }
+
+        // Explicitly discard everything after the FIRST spaced separator. Keep
+        // hyphens inside words unchanged; a name without a separator is all title.
+        if (format == TiendanubeImportAnalysisNameFormat.TITLE_BEFORE_SEPARATOR) {
+            return titleWithoutAuthor(start < 0 ? name : name.substring(0, start).trim());
+        }
+
+        boolean optionalAuthor = format == TiendanubeImportAnalysisNameFormat.TITLE_AUTHOR_OPTIONAL;
         if (start < 0) {
-            return new NameParts(name, List.of(), "No se encontró el separador entre título y autor.");
+            return optionalAuthor ? titleWithoutAuthor(name)
+                    : new NameParts(name, List.of(), "No se encontró el separador entre título y autor.");
         }
+
         String before = name.substring(0, start).trim();
         String after = name.substring(end).trim();
         String title = format == TiendanubeImportAnalysisNameFormat.AUTHOR_TITLE ? after : before;
         String authorText = format == TiendanubeImportAnalysisNameFormat.AUTHOR_TITLE ? before : after;
         List<String> authors = parseAuthors(authorText);
-        if (title.isBlank() || title.length() > 255 || authors.isEmpty()) {
-            return new NameParts(name, List.of(), "No se pudo identificar un autor claro con el formato elegido. Revisalo manualmente.");
+        if (authors.isEmpty()) {
+            // In mixed mode keep the ENTIRE name if the suffix cannot reliably
+            // be interpreted as an author. It might be a genuine subtitle.
+            return optionalAuthor ? titleWithoutAuthor(name)
+                    : new NameParts(name, List.of(), "No se pudo identificar un autor claro con el formato elegido. Revisalo manualmente.");
+        }
+        return validTitle(title, authors);
+    }
+
+    private static NameParts titleWithoutAuthor(String title) {
+        return validTitle(title, List.of());
+    }
+
+    private static NameParts validTitle(String title, List<String> authors) {
+        if (title.isBlank() || TextNormalizer.normalizeForSort(title).isBlank()) {
+            return new NameParts(title, List.of(), "La publicación no tiene un título válido.");
+        }
+        if (title.length() > 255) {
+            return new NameParts(title, List.of(), "El título supera los 255 caracteres. Revisalo manualmente.");
         }
         return new NameParts(title, authors, null);
     }

@@ -195,7 +195,7 @@ public class TiendanubeImportAnalysisResolutionItemService {
         if ((isbn != null && bookService.existsByIsbn(isbn))
                 || bookRepository.existsByTitleSort(titleSort)
                 || (!titleSort.equals(originalTitleSort) && bookRepository.existsByTitleSort(originalTitleSort))
-                || !textMatcher.scoreCatalog(draft.title() + " - " + String.join(" ", draft.authorNames())).isEmpty()) {
+                || !textMatcher.scoreCatalogByTitleAndAuthor(draft.title(), String.join(" ", draft.authorNames())).isEmpty()) {
             throw new BusinessException("Ahora hay una posible coincidencia en el catálogo. Revisala individualmente antes de crear el libro.");
         }
 

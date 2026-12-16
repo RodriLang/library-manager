@@ -42,7 +42,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import static com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat.TITLE_AUTHOR;
+import static com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -124,6 +124,32 @@ class TiendanubeImportAnalysisAutoResolutionTest {
         verify(runs).refreshCounts(1L);
         verify(client, times(1)).getProduct(5L, 6L);
         verifyNoInteractions(jobs);
+    }
+
+    @Test void createsBookWithoutAnAuthorOrIsbnInExplicitTitleMode() {
+        setupRemote();
+        String name = "Entre mi hijo y yo";
+        setupItem(TiendanubeImportAnalysisItemStatus.NOT_IN_CATALOG, name);
+        var exactVariant = new TiendanubeVariantResponse(7L, null, null, new BigDecimal("27000"), 1);
+        when(client.getProduct(5L, 6L)).thenReturn(new TiendanubeProductResponse(6L, Map.of("es", name),
+                null, true, List.of(exactVariant), List.of()));
+        when(identifiers.resolve(exactVariant)).thenReturn(null);
+        var detail = mock(BookDetailResponse.class);
+        when(detail.id()).thenReturn(21L);
+        when(books.create(any())).thenReturn(detail);
+        var inventory = Inventory.builder().id(22L).bookstore(Bookstore.builder().id(3L).build())
+                .book(Book.builder().id(21L).active(true).build()).active(true).condition(BookCondition.NEW).build();
+        when(analysisInventory.createOrReactivate(eq(3L), any())).thenReturn(inventory);
+        when(items.markResolved(eq(2L), eq(22L), any())).thenReturn(true);
+
+        assertEquals(22L, service.autoCreateBookAndResolve(1L, 2L, 3L, TITLE_AUTHOR_OPTIONAL));
+        var request = ArgumentCaptor.forClass(BookRequest.class);
+        verify(books).create(request.capture());
+        assertEquals(name, request.getValue().title());
+        assertTrue(request.getValue().withoutIsbn());
+        assertTrue(request.getValue().authorIds().isEmpty());
+        verify(matcher).scoreCatalogByTitleAndAuthor(name, "");
+        verifyNoInteractions(authors, jobs);
     }
 
     @Test void ambiguousOrClosedCasesDoNotReadRemoteOrCreateAnything() {

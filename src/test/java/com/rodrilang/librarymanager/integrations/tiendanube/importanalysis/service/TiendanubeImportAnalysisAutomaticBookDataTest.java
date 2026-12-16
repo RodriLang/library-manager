@@ -63,6 +63,53 @@ class TiendanubeImportAnalysisAutomaticBookDataTest {
         }
     }
 
+    @Test void optionalAuthorImportsMixedNamesWithoutInventingAnAuthor() {
+        var noAuthor = TiendanubeImportAnalysisNameParser.parse("Entre mi hijo y yo", TITLE_AUTHOR_OPTIONAL);
+        assertNull(noAuthor.problem());
+        assertEquals("Entre mi hijo y yo", noAuthor.title());
+        assertTrue(noAuthor.authorNames().isEmpty());
+
+        var withAuthor = TiendanubeImportAnalysisNameParser.parse("Lo impensable - Leticia Martin", TITLE_AUTHOR_OPTIONAL);
+        assertNull(withAuthor.problem());
+        assertEquals("Lo impensable", withAuthor.title());
+        assertEquals(List.of("Leticia Martin"), withAuthor.authorNames());
+
+        var ambiguous = TiendanubeImportAnalysisNameParser.parse("Las Mareas Vivas - Antología Poética", TITLE_AUTHOR_OPTIONAL);
+        assertNull(ambiguous.problem());
+        assertEquals("Las Mareas Vivas - Antología Poética", ambiguous.title());
+        assertTrue(ambiguous.authorNames().isEmpty());
+    }
+
+    @Test void explicitTitleOnlyFormatsPreserveOrDiscardSuffixAsSelected() {
+        var full = TiendanubeImportAnalysisNameParser.parse("Las Mareas Vivas - Antología Poética", TITLE_ONLY);
+        assertNull(full.problem());
+        assertEquals("Las Mareas Vivas - Antología Poética", full.title());
+        assertTrue(full.authorNames().isEmpty());
+
+        var truncated = TiendanubeImportAnalysisNameParser.parse("Las Mareas Vivas - Antología Poética - 2ª edición", TITLE_BEFORE_SEPARATOR);
+        assertNull(truncated.problem());
+        assertEquals("Las Mareas Vivas", truncated.title());
+        assertTrue(truncated.authorNames().isEmpty());
+
+        var noSeparator = TiendanubeImportAnalysisNameParser.parse("Entre mi hijo y yo", TITLE_BEFORE_SEPARATOR);
+        assertNull(noSeparator.problem());
+        assertEquals("Entre mi hijo y yo", noSeparator.title());
+        assertTrue(noSeparator.authorNames().isEmpty());
+
+        var hyphenated = TiendanubeImportAnalysisNameParser.parse("Teórico-práctico — Edición especial", TITLE_BEFORE_SEPARATOR);
+        assertNull(hyphenated.problem());
+        assertEquals("Teórico-práctico", hyphenated.title());
+    }
+
+    @Test void allFormatsRejectBlankOrOverlongSelectedTitles() {
+        for (var format : com.rodrilang.librarymanager.integrations.tiendanube.importanalysis.enums.TiendanubeImportAnalysisNameFormat.values()) {
+            assertNotNull(TiendanubeImportAnalysisNameParser.parse("  ", format).problem());
+        }
+        assertNotNull(TiendanubeImportAnalysisNameParser.parse("a".repeat(256), TITLE_ONLY).problem());
+        assertNotNull(TiendanubeImportAnalysisNameParser.parse("a".repeat(256), TITLE_AUTHOR_OPTIONAL).problem());
+        assertNotNull(TiendanubeImportAnalysisNameParser.parse("a".repeat(256) + " - autor", TITLE_BEFORE_SEPARATOR).problem());
+    }
+
     @Test void mapsCurrentVariantMeasurementsCoverAndDescriptionIncludingZeroStock() {
         var variant = new TiendanubeVariantResponse(9L, null, null, new BigDecimal("35000"), 0,
                 new BigDecimal("0.340"), new BigDecimal("13.5"), new BigDecimal("20"), BigDecimal.ZERO);
